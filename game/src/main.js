@@ -28,6 +28,9 @@ function newRunState(seed) {
     shopMode: null,
     score: 0,
     floorsClimbed: 0,
+    tutorialStep: 0,
+    tutorialDone: false,
+    shotMode: false,
     startedAt: Date.now(),
     elapsedMs: 0,
     runResult: null,
@@ -64,7 +67,10 @@ function draw() {
   if (state.combat && state.combat.fx.length > 0) {
     clearTimeout(fxTimer);
     fxTimer = setTimeout(() => {
-      if (state.combat) state.combat.fx = [];
+      if (state.combat) {
+        // Screenshot staging keeps the boss banner on camera; live play clears all fx.
+        state.combat.fx = state.shotMode ? state.combat.fx.filter((f) => f.kind === 'banner') : [];
+      }
       draw();
     }, 1100);
   }
@@ -75,6 +81,24 @@ function startRun() {
   state.startedAt = Date.now();
   sfx.click();
   draw();
+}
+
+// ---- first-battle tutorial: step 1 pick a card, step 2 pick a foe,
+// step 3 end the turn. Runs once, in the first battle of the run. ----
+function tutorialOnSelect() {
+  if (state.tutorialStep === 1) state.tutorialStep = 2;
+}
+
+function tutorialOnPlay() {
+  if (state.tutorialStep === 1) state.tutorialStep = 2;
+  else if (state.tutorialStep === 2) state.tutorialStep = 3;
+}
+
+function tutorialOnEndTurn() {
+  if (state.tutorialStep > 0) {
+    state.tutorialStep = 0;
+    state.tutorialDone = true;
+  }
 }
 
 function travelTo(floor, idx) {
@@ -89,6 +113,9 @@ function travelTo(floor, idx) {
   if (node.type === 'combat' || node.type === 'elite' || node.type === 'boss') {
     const enemies = buildEncounter(state.rng, node.type, floor);
     startCombat(state, enemies, node.type);
+    if (!state.tutorialDone && state.tutorialStep === 0 && state.floorsClimbed <= 1 && state.combat.turn === 1) {
+      state.tutorialStep = 1;
+    }
     state.screen = 'combat';
   } else if (node.type === 'campfire') {
     state.campfireMode = null;
@@ -106,6 +133,7 @@ function travelTo(floor, idx) {
 function finishCombatIfOver() {
   const c = state.combat;
   if (!c || !c.over) return false;
+  tutorialOnEndTurn();
   if (!c.won) {
     state.runResult = 'lost';
     state.screen = 'end';
@@ -233,10 +261,11 @@ function handleAction(action, el) {
       if (!card || !canPlay(state, card)) { sfx.click(); break; }
       if (needsTarget(card)) {
         c.selectedUid = c.selectedUid === uid ? null : uid;
+        if (c.selectedUid !== null) tutorialOnSelect();
         sfx.click();
         draw();
       } else {
-        playCard(state, uid, null);
+        if (playCard(state, uid, null)) tutorialOnPlay();
         sfx.playCard();
         if (!finishCombatIfOver()) draw();
       }
@@ -247,7 +276,7 @@ function handleAction(action, el) {
       const enemy = c.enemies[Number(el.dataset.enemy)];
       if (!enemy || enemy.hp <= 0) break;
       const uid = c.selectedUid;
-      playCard(state, uid, enemy);
+      if (playCard(state, uid, enemy)) tutorialOnPlay();
       sfx.hit();
       if (!finishCombatIfOver()) draw();
       break;
@@ -256,6 +285,7 @@ function handleAction(action, el) {
       if (c && !c.over) {
         const hpBefore = state.player.hp;
         endPlayerTurn(state);
+        tutorialOnEndTurn();
         sfx.turn();
         if (state.player.hp < hpBefore) sfx.hurt();
         if (!finishCombatIfOver()) draw();
@@ -388,9 +418,10 @@ document.addEventListener('keydown', (event) => {
     if (card && canPlay(state, card)) {
       if (needsTarget(card)) {
         c.selectedUid = c.selectedUid === card.uid ? null : card.uid;
+        if (c.selectedUid !== null) tutorialOnSelect();
         draw();
       } else {
-        playCard(state, card.uid, null);
+        if (playCard(state, card.uid, null)) tutorialOnPlay();
         sfx.playCard();
         if (!finishCombatIfOver()) draw();
       }
@@ -399,7 +430,7 @@ document.addEventListener('keydown', (event) => {
     if (c.selectedUid !== null) {
       const weakest = livingEnemies(state).sort((a, b) => a.hp - b.hp)[0];
       if (weakest) {
-        playCard(state, c.selectedUid, weakest);
+        if (playCard(state, c.selectedUid, weakest)) tutorialOnPlay();
         sfx.hit();
         if (!finishCombatIfOver()) draw();
       }
@@ -407,6 +438,7 @@ document.addEventListener('keydown', (event) => {
   } else if (key === 'e' || key === 'E' || key === ' ') {
     event.preventDefault();
     endPlayerTurn(state);
+    tutorialOnEndTurn();
     sfx.turn();
     if (!finishCombatIfOver()) draw();
   }
@@ -547,6 +579,9 @@ function stateSummary() {
 // ---- screenshot staging: real game states, arranged for the camera ----
 
 function stageShot(kind) {
+  state.shotMode = true;
+  state.tutorialDone = true;
+  state.tutorialStep = 0;
   state.screen = 'map';
   if (kind === 'map') {
     let node = state.map.floors[0][1];
@@ -571,7 +606,7 @@ function stageShot(kind) {
     node.visited = true;
     state.map.current = { floor, idx: 0 };
     state.floorsClimbed = floor + 1;
-    state.player.deck.push(makeCard('ember_rain'), makeCard('iron_veil', true), makeCard('burning_brand'));
+    state.player.deck.push(makeCard('ember_cascade'), makeCard('iron_veil', true), makeCard('backdraft'));
     state.player.relics.push('iron_wick');
     state.player.gold = boss ? 64 : 86;
     if (boss) state.player.hp = 43;
@@ -581,28 +616,29 @@ function stageShot(kind) {
     const c = state.combat;
     if (boss) {
       c.enemies[0].hp = 88;
-      c.enemies[0].ember = 4;
+      c.enemies[0].ember = 5;
       c.enemies[0].intent = { kind: 'attack', dmg: 20 };
       c.turn = 5;
-      c.energy = 2;
+      c.energy = 3;
       c.playerBlock = 8;
+      c.fx = [{ id: 'shot-banner', kind: 'banner', text: 'Every light you kindle, I have already buried.' }];
     } else {
       c.enemies[0].hp = Math.max(8, c.enemies[0].hp - 11);
-      c.enemies[0].ember = 3;
-      if (c.enemies[1]) c.enemies[1].vuln = 1;
+      c.enemies[0].ember = 5;
+      if (c.enemies[1]) c.enemies[1].ember = 3;
       c.turn = 2;
-      c.energy = 2;
-      c.playerBlock = 5;
+      c.energy = 3;
+      c.playerBlock = 6;
       c.strength = 1;
     }
     const showcase = boss
-      ? [makeCard('final_flare'), makeCard('iron_veil', true), makeCard('ember_rain'), makeCard('twin_sparks')]
-      : [makeCard('burning_brand'), makeCard('iron_veil', true), makeCard('ember_strike'), makeCard('stoke')];
+      ? [makeCard('last_light'), makeCard('ember_cascade'), makeCard('final_flare'), makeCard('iron_veil', true)]
+      : [makeCard('ember_cascade'), makeCard('backdraft'), makeCard('iron_veil', true), makeCard('ember_strike')];
     c.hand = showcase;
     c.discardPile = [makeCard('ash_guard')];
     c.log = boss
-      ? ['Ember burns The Dimming Warden for 4.', 'The Warden gathers its strength — a crushing blow is coming.']
-      : ['Ember burns the foe for 3.', 'Your Strength rises to 1.'];
+      ? ['Ember burns The Dimming Warden for 5.', 'The Warden gathers its strength — a crushing blow is coming.']
+      : ['Ember Cascade: the flames leap from foe to foe!', 'Ember burns the foe for 5 — the chain is building.'];
     state.screen = 'combat';
   } else if (kind === 'reward') {
     state.map.current = { floor: 2, idx: 1 };
@@ -612,7 +648,7 @@ function stageShot(kind) {
     state.reward = {
       gold: 19,
       relic: 'ember_lens',
-      cards: [makeCard('ember_rain'), makeCard('fan_the_flames'), makeCard('inner_furnace')],
+      cards: [makeCard('ember_cascade'), makeCard('wildfire_spread'), makeCard('last_light')],
     };
     state.player.relics.push('ember_lens');
     state.screen = 'reward';
@@ -638,11 +674,13 @@ function boot() {
     playCard: (uid, enemyIndex) => {
       const enemy = enemyIndex === undefined ? null : state.combat.enemies[enemyIndex];
       const ok = playCard(state, uid, enemy);
+      if (ok) tutorialOnPlay();
       if (!finishCombatIfOver()) draw();
       return ok;
     },
     endTurn: () => {
       endPlayerTurn(state);
+      tutorialOnEndTurn();
       if (!finishCombatIfOver()) draw();
     },
   };

@@ -40,7 +40,7 @@ export function startCombat(state, enemies, nodeType) {
     discardPile: [],
     exhaustPile: [],
     enemies,
-    playerBlock: 0,
+    playerBlock: 6,
     strength: 0,
     weak: 0,
     vuln: 0,
@@ -58,6 +58,12 @@ export function startCombat(state, enemies, nodeType) {
   if (hasRelic(state, 'ember_lens')) for (const e of enemies) e.ember += 2;
   drawCards(state, drawCount(state));
   logLine(state, 'The battle begins. Mind the intents above each foe.');
+  for (const enemy of enemies) {
+    if (enemy.line) {
+      logLine(state, `${enemy.name}: "${enemy.line}"`);
+      pushFx(state, { kind: 'banner', text: enemy.line });
+    }
+  }
   return combat;
 }
 
@@ -168,6 +174,16 @@ export function playCard(state, uid, targetEnemy) {
   state.stats.cardsPlayed++;
   pushFx(state, { kind: 'playCard', cardId: def.id });
 
+  const selfDamage = cardField(card, 'selfDamage') || 0;
+  if (selfDamage) {
+    // Self-damage can never kill: the player always keeps at least 1 HP.
+    const loss = Math.min(selfDamage, Math.max(0, state.player.hp - 1));
+    state.player.hp -= loss;
+    pushFx(state, { kind: 'selfDamage', amount: loss });
+    if (loss > 0) logLine(state, `You lose ${loss} HP to stoke the flame.`);
+    else logLine(state, 'At 1 HP, the flame takes nothing more from you.');
+  }
+
   const blockGain = cardField(card, 'block') || 0;
   if (blockGain) {
     c.playerBlock += blockGain;
@@ -190,14 +206,27 @@ export function playCard(state, uid, targetEnemy) {
 
   for (const enemy of targets) {
     if (enemy.hp <= 0) continue;
+    const wasAlive = enemy.hp > 0;
     let base = cardField(card, 'dmg') || 0;
     if (def.dmgFromBlock) base += c.playerBlock;
     const bonus = cardField(card, 'emberBonus') || 0;
     if (bonus && enemy.ember > 0) base += bonus;
+    const dmgPerEmber = cardField(card, 'dmgPerEmber') || 0;
+    if (dmgPerEmber) base += dmgPerEmber * enemy.ember;
+    const missingHpStep = cardField(card, 'missingHpStep') || 0;
+    if (missingHpStep) base += Math.floor(Math.max(0, state.player.maxHp - state.player.hp) / missingHpStep);
     const hits = def.hits || (base > 0 ? 1 : 0);
     for (let h = 0; h < hits; h++) {
       if (enemy.hp <= 0) break;
       dealDamageToEnemy(state, enemy, base);
+    }
+    const onKillEmberAll = cardField(card, 'onKillEmberAll') || 0;
+    if (onKillEmberAll && wasAlive && enemy.hp <= 0) {
+      const others = livingEnemies(state).filter((e) => e !== enemy);
+      if (others.length > 0) {
+        for (const other of others) other.ember += onKillEmberAll;
+        logLine(state, `Wildfire spreads from ${enemy.name} — ${onKillEmberAll} Ember leaps to all other foes.`);
+      }
     }
     if (enemy.hp > 0) {
       const ember = cardField(card, 'ember') || 0;
@@ -355,19 +384,34 @@ export function autoPlayTurn(state) {
   const attackValue = (card) => {
     let dmg = cardField(card, 'dmg') || 0;
     if (cardDef(card).dmgFromBlock) dmg += c.playerBlock;
+    const dmgPerEmber = cardField(card, 'dmgPerEmber') || 0;
+    if (dmgPerEmber) {
+      // Approximate with the most-burning foe's Ember (the intended target).
+      const maxEmber = livingEnemies(state).reduce((m, e) => Math.max(m, e.ember), 0);
+      dmg += dmgPerEmber * maxEmber;
+    }
+    const missingHpStep = cardField(card, 'missingHpStep') || 0;
+    if (missingHpStep) dmg += Math.floor(Math.max(0, state.player.maxHp - state.player.hp) / missingHpStep);
     return dmg * (cardDef(card).hits || 1);
   };
   let guard = 0;
   while (guard++ < 60) {
-    const playable = c.hand.filter((card) => canPlay(state, card));
-    if (playable.length === 0) break;
+    const playableAll = c.hand.filter((card) => canPlay(state, card));
+    if (playableAll.length === 0) break;
     const foes = livingEnemies(state);
     if (foes.length === 0) break;
     const weakest = foes.slice().sort((a, b) => a.hp - b.hp)[0];
     const burning = foes.slice().sort((a, b) => b.ember - a.ember)[0];
-    const attacks = playable.filter((card) => cardDef(card).type === 'attack')
+    const attacksAll = playableAll.filter((card) => cardDef(card).type === 'attack')
       .sort((a, b) => attackValue(b) - attackValue(a));
-    const lethal = attacks.find((card) => foes.some((e) => attackValue(card) >= e.hp + e.block));
+    const lethal = attacksAll.find((card) => foes.some((e) => attackValue(card) >= e.hp + e.block));
+    // At low HP, don't voluntarily pay self-damage — unless that card kills.
+    const playable = playableAll.filter((card) => {
+      const risky = (cardField(card, 'selfDamage') || 0) > 0 && state.player.hp <= 6;
+      return !risky || card === lethal;
+    });
+    if (playable.length === 0) break;
+    const attacks = attacksAll.filter((card) => playable.includes(card));
     const blockCards = playable.filter((card) => (cardField(card, 'block') || 0) > 0)
       .sort((a, b) => (cardField(b, 'block') || 0) - (cardField(a, 'block') || 0));
     const uncovered = incomingDamage() - c.playerBlock;
@@ -380,7 +424,8 @@ export function autoPlayTurn(state) {
     const fanCard = playable.find((card) => cardDef(card).emberMult);
     if (lethal) {
       choice = lethal;
-      target = foes.filter((e) => attackValue(lethal) >= e.hp + e.block).sort((a, b) => a.hp - b.hp)[0];
+      if ((cardField(lethal, 'dmgPerEmber') || 0) > 0 && burning) target = burning;
+      else target = foes.filter((e) => attackValue(lethal) >= e.hp + e.block).sort((a, b) => a.hp - b.hp)[0];
     } else if (power) choice = power;
     else if (freeCard) choice = freeCard;
     else if (drawCard && c.hand.length <= 5) choice = drawCard;
@@ -396,6 +441,7 @@ export function autoPlayTurn(state) {
       const appliesEmber = (cardField(choice, 'ember') || 0) > 0;
       const killable = foes.filter((e) => attackValue(choice) >= e.hp + e.block).sort((a, b) => a.hp - b.hp)[0];
       if (killable) target = killable;
+      else if ((cardField(choice, 'dmgPerEmber') || 0) > 0 && burning) target = burning;
       else if (appliesEmber && burning && burning.ember > 0 && !cardDef(choice).emberBonus) target = burning;
       else target = weakest;
     }

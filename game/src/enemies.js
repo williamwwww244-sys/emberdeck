@@ -44,6 +44,7 @@ export const ENEMY_DEFS = {
   },
   kiln_brute: {
     id: 'kiln_brute', name: 'Kiln Brute', hp: [60, 68], shape: 'brute', hue: '#d96b4f', elite: true,
+    line: 'I stoke this kiln with the bones of brighter fools.',
     intents: [
       { kind: 'attack', dmg: 14, weight: 4 },
       { kind: 'attack', dmg: 8, hits: 2, weight: 3 },
@@ -52,6 +53,7 @@ export const ENEMY_DEFS = {
   },
   hollow_bell: {
     id: 'hollow_bell', name: 'Hollow Bell', hp: [60, 68], shape: 'bell', hue: '#b8a6d9', elite: true,
+    line: 'Ring soft, little candle — the dark is listening.',
     intents: [
       { kind: 'attack', dmg: 11, weak: 1, weight: 3 },
       { kind: 'defend', block: 12, weight: 2 },
@@ -59,12 +61,13 @@ export const ENEMY_DEFS = {
     ],
   },
   dimming_warden: {
-    id: 'dimming_warden', name: 'The Dimming Warden', hp: [120, 128], shape: 'warden', hue: '#e5e0d8', boss: true,
+    id: 'dimming_warden', name: 'The Dimming Warden', hp: [98, 106], shape: 'warden', hue: '#e5e0d8', boss: true,
+    line: 'Every light you kindle, I have already buried.',
     intents: [
       { kind: 'attack', dmg: 11, weight: 3 },
       { kind: 'attack', dmg: 7, hits: 2, weight: 3 },
       { kind: 'buff', strength: 2, block: 10, weight: 2 },
-      { kind: 'attack', dmg: 20, weight: 2 },
+      { kind: 'attack', dmg: 18, weight: 2 },
       { kind: 'debuff', vuln: 1, weak: 1, weight: 2 },
     ],
   },
@@ -84,6 +87,7 @@ export function makeEnemy(rng, defId, floor) {
     hue: def.hue,
     elite: !!def.elite,
     boss: !!def.boss,
+    line: def.line || null,
     hp,
     maxHp: hp,
     block: 0,
@@ -143,7 +147,7 @@ export function buildEncounter(rng, nodeType, floor) {
   const count = rng.weighted([
     { value: 1, weight: 45 },
     { value: 2, weight: 40 },
-    { value: 3, weight: 15 },
+    { value: 3, weight: 10 },
   ]);
   const foes = [];
   for (let i = 0; i < count; i++) {

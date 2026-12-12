@@ -137,6 +137,36 @@ export const CARD_DEFS = {
     target: 'enemy', dmg: 24, dmgUp: 31, exhaust: true, glyph: 'final',
     text: 'Deal 24 damage. Exhaust.', textUp: 'Deal 31 damage. Exhaust.',
   },
+  backdraft: {
+    id: 'backdraft', name: 'Backdraft', cost: 1, type: 'attack', rarity: 'uncommon',
+    target: 'enemy', dmg: 13, dmgUp: 16, selfDamage: 3, selfDamageUp: 2, glyph: 'backdraft',
+    text: 'Lose 3 HP (cannot kill you). Deal 13 damage.', textUp: 'Lose 2 HP (cannot kill you). Deal 16 damage.',
+  },
+  ember_cascade: {
+    id: 'ember_cascade', name: 'Ember Cascade', cost: 2, type: 'attack', rarity: 'rare',
+    target: 'enemy', dmg: 4, dmgUp: 6, dmgPerEmber: 2, dmgPerEmberUp: 3, glyph: 'cascade',
+    text: 'Deal 4 damage, +2 per Ember on the enemy.', textUp: 'Deal 6 damage, +3 per Ember on the enemy.',
+  },
+  wildfire_spread: {
+    id: 'wildfire_spread', name: 'Wildfire Spread', cost: 1, type: 'attack', rarity: 'uncommon',
+    target: 'enemy', dmg: 5, dmgUp: 7, onKillEmberAll: 3, onKillEmberAllUp: 4, glyph: 'spread',
+    text: 'Deal 5 damage. If this kills, apply 3 Ember to ALL other enemies.', textUp: 'Deal 7 damage. If this kills, apply 4 Ember to ALL other enemies.',
+  },
+  kindled_fury: {
+    id: 'kindled_fury', name: 'Kindled Fury', cost: 1, type: 'skill', rarity: 'rare',
+    target: 'none', selfDamage: 4, selfDamageUp: 3, energy: 2, draw: 2, drawUp: 3, glyph: 'fury',
+    text: 'Lose 4 HP (cannot kill you). Gain 2 Energy. Draw 2 cards.', textUp: 'Lose 3 HP (cannot kill you). Gain 2 Energy. Draw 3 cards.',
+  },
+  last_light: {
+    id: 'last_light', name: 'Last Light', cost: 2, type: 'attack', rarity: 'rare',
+    target: 'enemy', dmg: 8, dmgUp: 11, missingHpStep: 5, glyph: 'lastlight',
+    text: 'Deal 8 damage, +1 for each 5 HP you are missing.', textUp: 'Deal 11 damage, +1 for each 5 HP you are missing.',
+  },
+  ember_echo: {
+    id: 'ember_echo', name: 'Ember Echo', cost: 0, type: 'skill', rarity: 'common',
+    target: 'all', ember: 1, emberUp: 2, draw: 1, exhaust: true, glyph: 'echo',
+    text: 'Apply 1 Ember to ALL enemies. Draw 1 card. Exhaust.', textUp: 'Apply 2 Ember to ALL enemies. Draw 1 card. Exhaust.',
+  },
 };
 
 export const REWARD_POOL = Object.values(CARD_DEFS).filter((c) => c.rarity !== 'starter');

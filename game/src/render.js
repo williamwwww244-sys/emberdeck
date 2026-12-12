@@ -39,6 +39,12 @@ const GLYPH_PATHS = {
   over: 'M50 6 C66 22 80 32 80 54 a30 30 0 1 1 -60 0 C20 34 34 22 50 6 Z M50 34 L42 58 L52 58 L46 78 L64 52 L54 52 Z',
   molten: 'M18 30 C30 18 70 18 82 30 V70 C82 84 70 92 50 92 C30 92 18 84 18 70 Z M36 44 C40 54 44 58 44 64 a8 8 0 1 1 -16 0 C28 58 32 52 36 44 Z M64 38 C68 48 72 52 72 58 a8 8 0 1 1 -16 0 C56 52 60 46 64 38 Z',
   final: 'M50 4 C70 24 86 36 86 58 a36 36 0 1 1 -72 0 C14 38 30 24 50 4 Z M50 30 C60 42 66 48 66 58 a16 16 0 1 1 -32 0 C34 48 42 40 50 30 Z',
+  backdraft: 'M58 8 C50 28 38 36 36 56 a22 22 0 1 1 44 0 C80 44 74 32 66 20 C64 28 62 32 60 34 C60 24 59 16 58 8 Z M6 30 L32 37 L6 44 Z M10 54 L32 60 L10 66 Z',
+  cascade: 'M22 8 C28 18 32 22 32 30 a10 10 0 1 1 -20 0 C12 22 16 16 22 8 Z M50 32 C56 42 60 46 60 54 a10 10 0 1 1 -20 0 C40 46 44 40 50 32 Z M78 56 C84 66 88 70 88 78 a10 10 0 1 1 -20 0 C68 70 72 64 78 56 Z',
+  spread: 'M50 38 C58 50 64 56 64 68 a14 14 0 1 1 -28 0 C36 56 42 48 50 38 Z M50 6 L56 20 L44 20 Z M14 16 L24 24 L12 30 Z M86 16 L76 24 L88 30 Z M10 62 L24 64 L16 76 Z M90 62 L76 64 L84 76 Z',
+  fury: 'M50 4 L57 20 L70 8 L68 26 L84 20 L76 38 C84 50 84 66 74 78 a28 28 0 1 1 -48 0 C16 66 16 50 24 38 L16 20 L32 26 L30 8 L43 20 Z',
+  lastlight: 'M50 4 L58 32 L86 18 L66 42 L94 50 L66 58 L86 82 L58 68 L50 96 L42 68 L14 82 L34 58 L6 50 L34 42 L14 18 L42 32 Z',
+  echo: 'M38 14 C46 28 54 34 54 48 a16 16 0 1 1 -32 0 C22 38 30 28 38 14 Z M66 32 C75 41 75 59 66 68 L61 60 C67 53 67 47 61 40 Z M80 20 C93 34 93 66 80 80 L75 72 C85 59 85 41 75 28 Z',
 };
 
 export function glyphSvg(glyph, cls) {
@@ -139,6 +145,7 @@ export function renderTitle(state) {
     <div class="title-tower">${towerSvg()}</div>
     <h1 class="game-title">EMBERDECK</h1>
     <p class="game-subtitle">余烬牌组 · Climb the Ashen Spire. Relight the summit lantern.</p>
+    <p class="title-pitch">Stack Ember. Read every intent. Draft your way up 13 floors — no two climbs alike.</p>
     <p class="title-blurb">You are the Lantern Keeper. Your deck is made of living embers. Fight room by room up a
     13-floor tower of ash, drafting new cards as you climb, and face the Dimming Warden at the top.</p>
     <div class="howto">
@@ -146,7 +153,8 @@ export function renderTitle(state) {
       <div><strong>Ember</strong><span>Ember burns its bearer every turn. Stack it, fan it, let the tower burn for you.</span></div>
       <div><strong>The Climb</strong><span>Choose your road: battles, elites, campfires, shops and strange events. Death ends the run.</span></div>
     </div>
-    <button type="button" class="big-button" data-action="start-run">Begin the Climb</button>
+    <button type="button" class="big-button start-button" data-action="start-run">Begin the Climb</button>
+    <p class="start-hint">New here? Your first battle teaches you as you play.</p>
     <p class="controls-line">Keys: 1-9 select card · Enter strike weakest foe · E end turn · M map · Esc cancel</p>
     <p class="seed-line">Seed ${state.seed} — add ?seed=NUMBER to the address to replay a run.</p>
   </div>`;
@@ -234,8 +242,11 @@ function nodeIcon(type) {
 function intentHtml(enemy) {
   const kind = intentIconKind(enemy);
   const icon = kind === 'attack' ? 'flame' : kind === 'defend' ? 'shield' : kind === 'buff' ? 'stoke' : 'smoke';
-  return `<div class="intent intent-${kind}" title="Intent: ${esc(intentLabel(enemy))}">
-    ${glyphSvg(icon, 'intent-glyph')}<span>${esc(intentLabel(enemy))}</span>
+  const it = enemy.intent;
+  const totalDmg = it && it.kind === 'attack' ? (it.dmg + enemy.strength) * (it.hits || 1) : 0;
+  const big = totalDmg >= 12;
+  return `<div class="intent intent-${kind} ${big ? 'intent-big' : ''}" title="Intent: ${esc(intentLabel(enemy))}">
+    ${big ? '<span class="intent-warn">!!</span>' : ''}${glyphSvg(icon, 'intent-glyph')}<span>${esc(intentLabel(enemy))}</span>
   </div>`;
 }
 
@@ -243,30 +254,49 @@ function fxForEnemy(state, enemy) {
   if (!state.combat) return '';
   return state.combat.fx
     .filter((f) => f.enemyRef === enemy)
-    .map((f) => `<span class="float-num ${f.kind === 'emberTick' ? 'ember-num' : ''}">${f.kind === 'emberTick' ? '-' + f.amount : f.amount > 0 ? '-' + f.amount : 'Blocked'}</span>`)
+    .map((f) => `<span class="float-num ${f.kind === 'emberTick' ? 'ember-num' : ''} ${f.amount >= 12 ? 'big' : ''}">${f.kind === 'emberTick' ? '-' + f.amount : f.amount > 0 ? '-' + f.amount : 'Blocked'}</span>`)
     .join('');
 }
 
 function fxForPlayer(state) {
   if (!state.combat) return '';
   return state.combat.fx
-    .filter((f) => f.kind === 'playerDamage' || f.kind === 'heal' || f.kind === 'block' || f.kind === 'revive')
+    .filter((f) => f.kind === 'playerDamage' || f.kind === 'selfDamage' || f.kind === 'heal' || f.kind === 'block' || f.kind === 'revive')
     .map((f) => {
       if (f.kind === 'heal') return `<span class="float-num heal-num">+${f.amount} HP</span>`;
       if (f.kind === 'block') return `<span class="float-num block-num">+${f.amount} Block</span>`;
       if (f.kind === 'revive') return `<span class="float-num heal-num">Revived!</span>`;
-      return `<span class="float-num">${f.amount > 0 ? '-' + f.amount : 'Blocked'}</span>`;
+      if (f.kind === 'selfDamage') return `<span class="float-num self-num ${f.amount >= 12 ? 'big' : ''}">-${f.amount} HP</span>`;
+      return `<span class="float-num ${f.amount >= 12 ? 'big' : ''}">${f.amount > 0 ? '-' + f.amount : 'Blocked'}</span>`;
     })
     .join('');
+}
+
+const TUTORIAL_TEXT = {
+  1: 'Click a card — or press 1–9',
+  2: 'Now click a foe to strike',
+  3: 'Spend your Energy, then press End Turn (E). The intent above each foe shows its next move.',
+};
+
+function tutorialHintHtml(state) {
+  const step = state.tutorialDone ? 0 : (state.tutorialStep || 0);
+  if (!step || !TUTORIAL_TEXT[step]) return '';
+  const dots = [1, 2, 3].map((n) => `<span class="tut-dot ${n <= step ? 'on' : ''}">${n}</span>`).join('');
+  return `<div class="tutorial-hint"><span class="tut-dots">${dots}</span><span class="tut-text">${TUTORIAL_TEXT[step]}</span></div>`;
 }
 
 export function renderCombat(state) {
   const c = state.combat;
   const p = state.player;
+  const tutStep = state.tutorialDone ? 0 : (state.tutorialStep || 0);
+  const bannerFx = c.fx.find((f) => f.kind === 'banner');
+  const banner = bannerFx ? `<div class="combat-banner">${esc(bannerFx.text)}</div>` : '';
+  const playerHurt = c.fx.some((f) => (f.kind === 'playerDamage' || f.kind === 'selfDamage') && f.amount > 0);
   const enemies = c.enemies.map((enemy, i) => {
     const dead = enemy.hp <= 0;
     const targetable = c.selectedUid !== null && !dead;
-    return `<div class="enemy ${dead ? 'dead' : ''} ${enemy.boss ? 'boss-enemy' : ''} ${targetable ? 'targetable' : ''}" data-action="target-enemy" data-enemy="${i}">
+    const hit = c.fx.some((f) => f.enemyRef === enemy && (f.kind === 'damage' || f.kind === 'emberTick'));
+    return `<div class="enemy ${dead ? 'dead' : ''} ${enemy.boss ? 'boss-enemy' : ''} ${targetable ? 'targetable' : ''} ${hit ? 'hit' : ''}" data-action="target-enemy" data-enemy="${i}">
       ${dead ? '' : intentHtml(enemy)}
       <div class="enemy-figure">${enemySvg(enemy)}${fxForEnemy(state, enemy)}</div>
       <div class="enemy-name">${esc(enemy.name)}${enemy.elite ? ' (Elite)' : ''}</div>
@@ -284,20 +314,33 @@ export function renderCombat(state) {
   const prompt = selected
     ? `<div class="target-prompt">Choose a target for ${esc(cardName(selected))} — click a foe, or press Enter for the weakest.</div>`
     : `<div class="target-prompt subtle">Incoming damage next turn: <strong>${incoming}</strong>. Your Block: <strong>${c.playerBlock}</strong>.</div>`;
+  const anyPlayable = c.hand.some((card) => canPlay(state, card));
+  const endTurnCls = ['end-turn'];
+  let endTurnText = 'End Turn (E)';
+  if (c.selectedUid !== null) {
+    endTurnCls.push('waiting');
+    endTurnText = 'Pick a target…';
+  } else if (!anyPlayable) {
+    endTurnCls.push('ready');
+    endTurnText = 'End Turn (E) ▸';
+  }
+  if (tutStep === 3) endTurnCls.push('tutorial-focus');
   return `<div class="screen combat-screen">
     ${headerHtml(state)}
     <div class="arena">
+      ${banner}
       <div class="enemies-row">${enemies}</div>
       ${prompt}
+      ${tutorialHintHtml(state)}
       <div class="combat-bottom">
-        <div class="player-panel">
+        <div class="player-panel ${playerHurt ? 'hurt' : ''}">
           <div class="keeper-figure">${keeperSvg()}${fxForPlayer(state)}</div>
           <div class="player-name">Lantern Keeper</div>
           ${hpBar(p.hp, p.maxHp, 'player-hp')}
           <div class="chips">${statusChips({ block: c.playerBlock, strength: c.strength, weak: c.weak, vuln: c.vuln, ember: c.ember, powers: c.powers }, true)}</div>
         </div>
         <div class="energy-orb" title="Energy"><span>${c.energy}</span><small>Energy</small></div>
-        <div class="hand-row">${hand || '<div class="empty-hand">No cards in hand</div>'}</div>
+        <div class="hand-row ${tutStep === 1 ? 'tutorial-focus' : ''}">${hand || '<div class="empty-hand">No cards in hand</div>'}</div>
         <div class="combat-side">
           <div class="pile-counts">
             <span>Deck <strong>${c.drawPile.length}</strong></span>
@@ -305,7 +348,7 @@ export function renderCombat(state) {
             <span>Exhaust <strong>${c.exhaustPile.length}</strong></span>
             <span>Turn <strong>${c.turn}</strong></span>
           </div>
-          <button type="button" class="end-turn" data-action="end-turn">End Turn (E)</button>
+          <button type="button" class="${endTurnCls.join(' ')}" data-action="end-turn">${endTurnText}</button>
           <div class="combat-log">${c.log.map((l) => `<p>${esc(l)}</p>`).join('')}</div>
         </div>
       </div>
